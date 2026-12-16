@@ -30,7 +30,7 @@ import com.example.memonow.theme.LocalTicketPalette
  *
  * 【设计决定 · 勿回退】合规要求隐私政策「独立成文」：这份全文是独立页面 / 独立弹窗，
  * 不再只是「关于」页里的一段说明。首次启动弹窗、关于页、我的页都指向这里。
- * HTML 原型 mockup/memonow-mock.html 内有同文副本，两处须保持一致。
+ * 本文件是真机侧唯一事实来源；HTML 原型已于 2026-12-16 弃用删除，不再有副本。
  *
  * 内容严格按项目实际写，不套用模板里与本 App 不符的条款：
  *  - 应用已在 AndroidManifest 用 tools:node="remove" 摘除 INTERNET，不具备联网能力；
