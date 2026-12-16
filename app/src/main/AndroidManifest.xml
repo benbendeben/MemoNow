@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- ML Kit 中文 OCR 的传递依赖 com.google.android.datatransport:transport-backend-cct
+         会合并声明 INTERNET（用于向 Google 上报诊断日志）。本 App 自身不做任何网络请求、
+         隐私承诺「内容仅存本机」，故用 tools:node="remove" 摘掉该权限。
+         设备端中文识别模型随包内置，离线可用；ACCESS_NETWORK_STATE 由 WorkManager 所需，保留。 -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+
+    <!-- 锁屏小组件在重启后保持更新的可选权限 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- P8：通知/截屏读取所需 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
+    <!-- 2026-11-13 短信实时识别：新短信到达时读取广播里的完整正文，仅本机解析取件码。
+         不读取历史短信库（无 READ_SMS）、不发送短信、不联网；权限被拒时退回通知栏识别。 -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+    <application
+        android:name=".MemoNowApplication"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MemoNow">
+
+        <!-- 桌面/锁屏小组件：数据源为 Room 磁盘库，App 进程不在时也能被系统拉起读库重绘。
+             exported=false：只接受本 App 显式定向的刷新广播 + 系统广播，第三方无法伪造。
+             开机 / 应用升级 / MIUI 桌面重建都会触发一次重绘，保证重启后内容仍在。 -->
+        <receiver
+            android:name=".display.LockScreenWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.memonow.action.WIDGET_REFRESH" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- 2026-11-13 短信到达实时识别：静态注册，App 未打开也能收到。
+             BROADCAST_SMS 是系统保护权限，声明后只有系统能给我们发这条广播，防第三方伪造。
+             正文只在 goAsync 里本机解析并写库，不启常驻服务、不联网。 -->
+        <receiver
+            android:name=".intake.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 通知监听服务保活：开机 / 解锁 / 本 App 覆盖安装后主动请求重绑。
+             解决「开关开着但服务假死」——尤其覆盖安装后系统解绑、开关却仍显示开启的状态。
+             仅重绑不读内容，读取入口另有隐私同意门禁；复用 RECEIVE_BOOT_COMPLETED 权限。 -->
+        <receiver
+            android:name=".intake.ListenerRebindReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 通知监听服务：用户在系统「设置→通知使用权」手动开启后才生效。 -->
+        <service
+            android:name=".intake.NotificationListener"
+            android:label="@string/notification_listener_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- 截屏草稿用 content:// URI 交给本机 OCR，避免 file:// 曝光 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="com.example.memonow.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.MemoNow">
+
+            <!-- 启动入口 -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- 系统分享：接收纯文字 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- 系统分享：接收图片 → 本机 OCR -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

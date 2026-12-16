@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色纸感：与 HTML 方案预览页 body.dark 一致。系统切深色时自动生效。 -->
+<resources>
+    <color name="widget_panel">#24211C</color>
+    <color name="widget_paper">#2C2822</color>
+    <color name="widget_stub">#332F27</color>
+    <color name="widget_ink">#EDE7DA</color>
+    <color name="widget_soft">#9A9282</color>
+    <color name="widget_line">#464038</color>
+    <color name="widget_tear">#5A5245</color>
+    <color name="widget_accent">#C6A97A</color>
+    <color name="widget_badge">#D98872</color>
+</resources>

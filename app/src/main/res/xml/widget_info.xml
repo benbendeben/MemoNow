@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  桌面小组件元数据（2026-11-14 重写）。
+  initialLayout 指向新的票券平铺布局；小组件自己读 Room 磁盘库，不依赖 App 进程内存。
+  updatePeriodMillis=1800000（30 分钟）是 Android 系统允许的最小值，只作兜底；
+  主要刷新靠数据变更时发显式广播（即时），以及开机 / 升级 / 跨天 / 桌面重建。
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="180dp"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="110dp"
+    android:updatePeriodMillis="1800000"
+    android:resizeMode="horizontal|vertical"
+    android:initialLayout="@layout/widget_ticket"
+    android:description="@string/widget_description"
+    android:widgetCategory="keyguard|home_screen" />

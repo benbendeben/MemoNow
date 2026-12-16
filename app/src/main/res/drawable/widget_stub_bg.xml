@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 存根底色，右侧的虚线撕票线由 WidgetDataProvider 生成的 Bitmap 贴在 w_tear_N 上 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/widget_stub" />
+</shape>

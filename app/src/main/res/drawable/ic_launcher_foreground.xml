@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  自适应图标前景层 · A「一纸票券」放大版（票券 72×48，位于 108dp 画布中心）
+  与 mockup/icon-proposals.html 的 #icon-a、mockup/size-proposal.html 的 #icon-big 同一套坐标。
+  关键内容（条码 / 撕票线 / 齿孔 / 朱红对勾 / 棕金点）均收在中间 66dp 安全圆内，
+  圆形遮罩下被裁掉的只有票券左右空白端。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 票券主体：米白圆角矩形 x18..90 / y30..78，圆角 7 -->
+    <path
+        android:pathData="M25,30 H83 A7,7 0 0 1 90,37 V71 A7,7 0 0 1 83,78 H25 A7,7 0 0 1 18,71 V37 A7,7 0 0 1 25,30 Z"
+        android:fillColor="#FFFDFBF5" />
+
+    <!-- 左侧存根：浅米色，宽 26 -->
+    <path
+        android:pathData="M25,30 H44 V78 H25 A7,7 0 0 1 18,71 V37 A7,7 0 0 1 25,30 Z"
+        android:fillColor="#FFEFE9DC" />
+
+    <!-- 竖向撕票虚线（Android vector 不支持 dash，用短线段填充模拟） -->
+    <path
+        android:pathData="M43,32 h2 v3.5 h-2 z M43,39 h2 v3.5 h-2 z M43,46 h2 v3.5 h-2 z M43,53 h2 v3.5 h-2 z M43,60 h2 v3.5 h-2 z M43,67 h2 v3.5 h-2 z M43,74 h2 v2 h-2 z"
+        android:fillColor="#FFCFC4AE" />
+
+    <!-- 存根装饰条码 -->
+    <path
+        android:pathData="M23,41 h2.6 v25 h-2.6 z M28,41 h1.8 v25 h-1.8 z M32.5,41 h3.2 v25 h-3.2 z M38.5,41 h1.8 v25 h-1.8 z"
+        android:fillColor="#FF2B2A26" />
+
+    <!-- 朱红对勾：stroke 路径，圆头圆角 -->
+    <path
+        android:pathData="M51,55 L60,64 L78,44"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFB1442F"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- 右上棕金状态点 -->
+    <path
+        android:pathData="M76.4,37 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 z"
+        android:fillColor="#FF7C6A4E" />
+
+    <!-- 上下齿孔：与背景同色，压在撕票线两端形成打孔观感 -->
+    <path
+        android:pathData="M38.5,30 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 z"
+        android:fillColor="#FF24211C" />
+    <path
+        android:pathData="M38.5,78 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0 z"
+        android:fillColor="#FF24211C" />
+</vector>

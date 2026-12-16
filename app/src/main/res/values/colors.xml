@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面小组件纸感色板（浅色）。与 HTML 方案预览页 :root 一致。
+     注意：RemoteViews 由桌面进程按系统深浅选择 values/values-night，
+     不跟随 App 内部 ThemePrefs 的 18 套主题色（见方案页「已知取舍」）。 -->
+<resources>
+    <color name="widget_panel">#F4F1E9</color>
+    <color name="widget_paper">#FDFBF5</color>
+    <color name="widget_stub">#EFE9DC</color>
+    <color name="widget_ink">#2B2A26</color>
+    <color name="widget_soft">#8C8577</color>
+    <color name="widget_line">#E0D8C7</color>
+    <color name="widget_tear">#CFC4AE</color>
+    <color name="widget_accent">#7C6A4E</color>
+    <color name="widget_badge">#B1442F</color>
+</resources>

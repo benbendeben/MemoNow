@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 应用显示名：改名只需改这里，Manifest / 小组件 / 通知标签全部引用此资源 -->
+    <string name="app_name">暂记</string>
+    <string name="notification_listener_label">暂记 通知读取</string>
+    <string name="channel_live_name">实时活动 · 锁屏显示</string>
+    <!-- 桌面小组件说明（添加小组件时系统列表里显示） -->
+    <string name="widget_description">未完成的取件码与待办一直显示在桌面，确认收货后才移除</string>
+</resources>
