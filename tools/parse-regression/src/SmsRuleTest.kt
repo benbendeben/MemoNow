@@ -148,6 +148,18 @@ object SmsRuleTest {
             field(REAL_SMS[2].first, "地址") == "粮所极兔快递上来15米，煌中煌超市下来15米",
             field(REAL_SMS[2].first, "地址"))
 
+        println("===== J. 系统短信通知兜底直入库（国产 ROM 拦截静态广播时） =====")
+        val smsNotify = "+8613800000000：【极兔速递】凭1-1-4369到义和镇大街005号取尾号4304包裹"
+        val smsCard = SmsIntake.parse(smsNotify)
+        check("带发件人号码前缀的短信通知可直入库", smsCard != null)
+        check("取件码不受号码前缀干扰", smsCard?.fields?.get("取件码") == "1-1-4369",
+            smsCard?.fields?.get("取件码").orEmpty())
+        check("地址不受号码前缀干扰", smsCard?.fields?.get("地址") == "义和镇大街005号",
+            smsCard?.fields?.get("地址").orEmpty())
+        check("快递公司正确", smsCard?.fields?.get("快递公司") == "极兔速递")
+        check("第三方无取件码快递推送仍走草稿", SmsIntake.parse("您的快递已存放至义和服务站代收点，今日共1个快递待取。快递待取件提醒") == null)
+        check("验证码短信不误入库", SmsIntake.parse("【某平台】您的验证码为123456，5分钟内有效") == null)
+
         println("========== 短信实时识别 / 规则扩容 / 去重汇总: OK=$ok FAIL=$fail / ${ok + fail} ==========")
         if (fail > 0) throw AssertionError("SmsRuleTest 有 $fail 项失败")
     }

@@ -9,12 +9,17 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.memonow.data.PrivacyPrefs
+import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -128,6 +133,11 @@ class NotificationListener : NotificationListenerService() {
         // 这条短信正文已由 SmsReceiver 直接入库（同一条短信会同时触发广播与通知），
         // 不再生成重复草稿。用「完整正文 + 取件码」双键比对，容忍通知栏截断 / 加前缀。
         if (SmsIntake.isHandled(full)) return
+        // 2026-12-29 兜底：部分国产 ROM 不向第三方 App 投递 SMS_RECEIVED 静态广播，
+        // 仅让系统短信 App 弹出通知。对系统短信通知复用 SmsReceiver 同一套严格判定
+        // （取件类 + 有取件码 + 不命中忽略词 + Room 去重）直接入库，不再生成草稿；
+        // 拼多多等第三方快递推送仍走草稿确认，不受影响。
+        if (isSystemSmsApp(this, pkg) && tryAutoAddSmsNotification(full, label)) return
         // 重连补抓专用：通知栏里仍亮着的老通知可能此前已入库，按正文查重避免重复。
         if (dedupeAgainstInbox && NotificationInbox.containsText(full)) return
 
@@ -145,6 +155,55 @@ class NotificationListener : NotificationListenerService() {
         )
         NotificationInbox.update(draft)
         if (draft.state == DraftState.READY) DraftNotifier.notify(this, draft)
+    }
+
+    /** 常见系统短信 App 包名（默认短信包名查询失败时的兜底）。 */
+    private val SYSTEM_SMS_PACKAGES = setOf(
+        "com.android.mms", "com.android.messaging", "com.android.sms",
+        "com.google.android.apps.messaging", "com.miui.mms", "com.miui.sms",
+        "com.coloros.mms", "com.oppo.mms", "com.oneplus.mms",
+        "com.vivo.mms", "com.huawei.mms", "com.honor.mms",
+        "com.samsung.android.messaging", "com.meizu.mms"
+    )
+
+    /** 只对系统默认短信 App（或已知系统短信包名）开启通知直入库，第三方快递 App 一律不走。 */
+    private fun isSystemSmsApp(context: Context, pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        val def = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+        return pkg == def || pkg in SYSTEM_SMS_PACKAGES
+    }
+
+    /**
+     * 系统短信通知的严格自动入库：复用 [SmsIntake.parse]（与 SmsReceiver 同一判定），
+     * 仅「取件类 + 识别出取件码 + 不命中忽略词」才接管，返回 true 表示不再生成草稿。
+     * 去重由 [com.example.memonow.data.CardRepository.addFromSms] 的 Room 查重保证；
+     * 入库成功后同样登记 [SmsIntake.markHandled]，防止广播正常投递的机型再重复处理。
+     */
+    private fun tryAutoAddSmsNotification(full: String, label: String): Boolean {
+        if (SmsIntake.parse(full) == null) return false
+        val app = applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val repo = EntryPointAccessors
+                    .fromApplication(app, SmsReceiverEntryPoint::class.java)
+                    .cardRepository()
+                val card = repo.addFromSms(full)
+                if (card != null) {
+                    SmsIntake.markHandled(full, card.fields["取件码"].orEmpty())
+                    DraftNotifier.notifySmsAdded(app, card)
+                }
+            } catch (_: Throwable) {
+                // 静默降级：写库异常时退回草稿，不打扰用户
+                val result = DraftRecognizer.fromText(full)
+                val draft = CapturedItem(source = label, pkg = "", text = full).copy(
+                    state = if (result.usable) DraftState.READY else DraftState.SKIPPED,
+                    kind = result.kind, fields = result.fields, note = result.reason
+                )
+                NotificationInbox.add(draft)
+                if (draft.state == DraftState.READY) DraftNotifier.notify(app, draft)
+            }
+        }
+        return true
     }
 
     /**

@@ -215,7 +215,7 @@ fun InboxScreen(
             )
 
             Text(
-                "待确认草稿 $readyCount 张 · 共 ${items.size} 条捕获。只收通知栏与截屏捕获、不读历史短信库（无 READ_SMS）；新快递短信由「接收短信」权限直接入库，识别全程在本机，点「确认入库」才会写进卡片。",
+                "待确认草稿 $readyCount 张 · 共 ${items.size} 条捕获。只收通知栏与截屏捕获、不读历史短信库（无 READ_SMS）；新快递短信（含系统短信通知兜底）由严格规则直接入库，其它通知／截屏点「确认入库」才会写进卡片，识别全程在本机。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -296,7 +296,7 @@ private fun AutoDraftSettings(
             Text(
                 "这里只显示通知栏里捕获到的文字：不读历史短信库（无 READ_SMS），" +
                     "「已隐藏敏感通知内容」等系统占位文字会自动忽略；" +
-                    "新快递短信由「接收短信」权限直接入库，不会在这里重复出草稿。" +
+                    "新快递短信（含系统短信通知兜底）由严格规则直接入库，不会在这里重复出草稿。" +
                     "关闭自动识别后仍可手动点「识别为卡片」。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)

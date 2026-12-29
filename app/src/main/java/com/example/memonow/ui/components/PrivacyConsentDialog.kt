@@ -138,8 +138,8 @@ object PermissionRationale {
 
     const val NOTIFICATION_TITLE = "关于「通知读取权限」"
     const val NOTIFICATION_NAME = "通知使用权（需你在系统设置中手动开启）"
-    const val NOTIFICATION_PURPOSE = "将读取通知栏里显示的文字，把快递 / 取餐等通知做成待确认草稿，" +
-        "你点「确认入库」后才会变成卡片，仅本地处理。"
+    const val NOTIFICATION_PURPOSE = "将读取通知栏里显示的文字：系统短信 App 的取件通知按与短信相同的规则直接入库，" +
+        "其它快递 / 取餐等通知做成待确认草稿，你点「确认入库」后才会变成卡片，仅本地处理。"
     const val NOTIFICATION_SCOPE = "这项权限不在系统弹窗里申请，需要你到「设置 → 通知使用权」手动开启暂记。" +
         "不开启不影响短信实时识别与手动新建；随时可在系统设置里关闭。"
 }
