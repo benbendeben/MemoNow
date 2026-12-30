@@ -29,8 +29,8 @@ android {
         // 顺序递增，两位小数逢 9 进一：1.09→1.10→1.11…1.19→1.20；打包不覆盖旧包。
         // versionCode 每次 +1；versionName 是唯一事实来源，关于页读 BuildConfig.VERSION_NAME，
         // HTML 原型已于 2026-12-16 弃用，不需要同步；不要在别处硬编码版本号。
-        versionCode = 21
-        versionName = "1.11"
+        versionCode = 22
+        versionName = "1.12"
 
         // 包体积优化（v1.04）：OCR 引擎（ML Kit）会为 4 种 CPU 架构各打一份 .so，
         // 其中 x86 / x86_64 仅电脑模拟器使用，真机用不到却占约 22MB。
