@@ -234,8 +234,56 @@ data class Card(
         fun isTimeField(label: String): Boolean = label in TIME_FIELD_PRECISION
         fun timePrecision(label: String): TimePrecision? = TIME_FIELD_PRECISION[label]
 
+        /**
+         * 统一时间键清单（顺序即优先级），UI 展示 / 草稿确认 / 短信直入库共用同一套。
+         * 覆盖「有效期 / 起飞 / 场次 / 发车时间」等此前漏掉的键，避免 startAt 为空。
+         */
+        val TIME_KEYS: List<String> = listOf(
+            "发车时间", "起飞", "有效期", "场次", "时间", "还款日", "日期",
+            "目标时间", "起始时间", "截止日", "出场时限"
+        )
+
+        /** 是否已在票券上作为时间字段展示（用于避免与 startAt 重复显示） */
+        fun isDisplayTimeField(label: String): Boolean =
+            label in TIME_KEYS || isTimeField(label)
+
+        /** 按统一优先级取出第一个非空时间字段的键，无则返回 null */
+        fun timeKeyOf(fields: Map<String, String>): String? =
+            TIME_KEYS.firstOrNull { !fields[it].isNullOrBlank() }
+                ?: fields.keys.firstOrNull { k ->
+                    !fields[k].isNullOrBlank() && (
+                        k.contains("时间") || k.contains("日期") || k.contains("日") ||
+                            k.contains("限") || k.contains("起飞") || k.contains("场次")
+                        )
+                }
+
         /** 当前类型下第一个时间类字段（用于保存时推导 startAt），无则返回 null */
         fun timeFieldOf(kind: CardKind): String? =
             FIELD_LABELS[kind]?.firstOrNull { it in TIME_FIELD_PRECISION }
+
+        /**
+         * 16 类默认主题色：直接复用现有 18 套双字主题色 id，不新增主题、不改历史卡片已存 themeId。
+         * 新建卡片按类别自动选色；编辑只改可编辑项，保留原主题，保证旧数据兼容。
+         */
+        val CATEGORY_THEME_IDS: Map<CardKind, String> = mapOf(
+            CardKind.PARCEL to "yuebai",       // 秋色 · 牛皮纸包裹
+            CardKind.MEAL to "maisui",         // 绯红 · 餐饮
+            CardKind.QUEUE to "dingxiang",     // 宝蓝 · 叫号
+            CardKind.TRAIN to "qingkong",      // 松绿 · 铁道
+            CardKind.FLIGHT to "dianlan",      // 靛青 · 天空
+            CardKind.PARKING to "suzhi",       // 墨色 · 停车
+            CardKind.MOVIE to "yanhui",        // 黛紫 · 影院
+            CardKind.CONCERT to "yama",        // 青莲 · 舞台
+            CardKind.MATCH to "shizi",         // 绿沉 · 赛场
+            CardKind.REMINDER to "zhuying",    // 棕绿 · 备忘
+            CardKind.CHECKIN to "xinhuang",    // 樱红 · 签到
+            CardKind.DATE to "ouhe",           // 绛紫 · 约会
+            CardKind.ANNIVERSARY to "songyan", // 紫色 · 纪念日
+            CardKind.VACCINE to "xuanye",      // 靛蓝 · 接种
+            CardKind.SHOPPING to "hushi",      // 茶色 · 购物
+            CardKind.CREDIT to "qiuxiang"      // 棕黑 · 还款
+        )
+
+        fun themeIdFor(kind: CardKind): String = CATEGORY_THEME_IDS[kind] ?: "suzhi"
     }
 }

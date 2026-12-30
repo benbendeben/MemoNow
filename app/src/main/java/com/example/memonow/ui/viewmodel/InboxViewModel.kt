@@ -35,9 +35,8 @@ class InboxViewModel @Inject constructor(
         viewModelScope.launch {
             // 旧草稿里可能存着已下线类型名；用安全解析回落，避免 valueOf 抛异常。
             val kind = Card.kindOf(item.kind)
-            val timeKey = fields.keys.firstOrNull {
-                it.contains("时间") || it.contains("日期") || it.contains("日") || it.contains("限")
-            }
+            // 与后端 SmartParser / SmsIntake 共用同一套时间键（Card.TIME_KEYS == TextParser.TIME_KEYS），
+            // 并复用 TextParser.resolveStartAt 做「纯 HH:mm + 原文日期」合成，四入口 startAt 一致。
             // 快递类统一走 CardEdit.deriveTitle（快递公司名，识别不到显示「快递」），
             // 与新建 / 修改页 / 短信实时入库三条链路一致，避免权限被拒走草稿时标题又变回取件码；
             // 其余 15 类保持原逻辑不变。
@@ -53,8 +52,10 @@ class InboxViewModel @Inject constructor(
                     kind = kind,
                     title = title,
                     fields = fields,
-                    startAt = TextParser.parseTime(timeKey?.let { fields[it] }),
-                    showMode = ShowMode.AUTO
+                    startAt = TextParser.resolveStartAt(fields, item.text.ifBlank { item.ocrText }),
+                    showMode = ShowMode.AUTO,
+                    // 按类别自动匹配 16 类主题色，与新建入口保持一致
+                    themeId = Card.themeIdFor(kind)
                 )
             )
             NotificationInbox.remove(item.id)

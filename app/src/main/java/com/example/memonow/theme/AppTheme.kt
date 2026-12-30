@@ -25,9 +25,16 @@ data class ThemeEntry(
     val swatch: Color    // 主题选择页的大色块
 )
 
+/**
+ * 18 色微调记录（B12）：仅微调 8 个近色，CIELAB ΔE76 最小对由 16.89 提升到 21.22：
+ * 青莲 #801DAE→#8421B2、靛青 #177CB0→#1386BF、黎色 #75664D→#736251、
+ * 棕黑 #7C4B00→#704200、紫色 #8D4BBB→#9751BC、棕红 #9B4400→#A44900、
+ * 靛蓝 #065279→#035078、秋色 #896C39→#937241。
+ * 双字物名与 id 全部不变；深浅色票面/墨色对比度仍 ≥ 8.97，onPrimary ≥ 4.05。
+ */
 val THEME_CATALOG: List<ThemeEntry> = listOf(
     ThemeEntry("suzhi", "墨色", Color(0xFF50616D), Color(0xFF50616D)),
-    ThemeEntry("yama", "青莲", Color(0xFF801DAE), Color(0xFF801DAE)),
+    ThemeEntry("yama", "青莲", Color(0xFF8421B2), Color(0xFF8421B2)),
     ThemeEntry("maisui", "绯红", Color(0xFFC83C23), Color(0xFFC83C23)),
     ThemeEntry("shizi", "绿沉", Color(0xFF0C8918), Color(0xFF0C8918)),
     ThemeEntry("zhuying", "棕绿", Color(0xFF827100), Color(0xFF827100)),
@@ -35,15 +42,15 @@ val THEME_CATALOG: List<ThemeEntry> = listOf(
     ThemeEntry("dingxiang", "宝蓝", Color(0xFF4B5CC4), Color(0xFF4B5CC4)),
     ThemeEntry("qingkong", "松绿", Color(0xFF057748), Color(0xFF057748)),
     ThemeEntry("xinhuang", "樱红", Color(0xFFC93756), Color(0xFFC93756)),
-    ThemeEntry("dianlan", "靛青", Color(0xFF177CB0), Color(0xFF177CB0)),
+    ThemeEntry("dianlan", "靛青", Color(0xFF1386BF), Color(0xFF1386BF)),
     ThemeEntry("hushi", "茶色", Color(0xFFB35C44), Color(0xFFB35C44)),
-    ThemeEntry("taihen", "黎色", Color(0xFF75664D), Color(0xFF75664D)),
-    ThemeEntry("qiuxiang", "棕黑", Color(0xFF7C4B00), Color(0xFF7C4B00)),
+    ThemeEntry("taihen", "黎色", Color(0xFF736251), Color(0xFF736251)),
+    ThemeEntry("qiuxiang", "棕黑", Color(0xFF704200), Color(0xFF704200)),
     ThemeEntry("yanhui", "黛紫", Color(0xFF574266), Color(0xFF574266)),
-    ThemeEntry("songyan", "紫色", Color(0xFF8D4BBB), Color(0xFF8D4BBB)),
-    ThemeEntry("yantai", "棕红", Color(0xFF9B4400), Color(0xFF9B4400)),
-    ThemeEntry("xuanye", "靛蓝", Color(0xFF065279), Color(0xFF065279)),
-    ThemeEntry("yuebai", "秋色", Color(0xFF896C39), Color(0xFF896C39))
+    ThemeEntry("songyan", "紫色", Color(0xFF9751BC), Color(0xFF9751BC)),
+    ThemeEntry("yantai", "棕红", Color(0xFFA44900), Color(0xFFA44900)),
+    ThemeEntry("xuanye", "靛蓝", Color(0xFF035078), Color(0xFF035078)),
+    ThemeEntry("yuebai", "秋色", Color(0xFF937241), Color(0xFF937241))
 )
 
 private fun entryFor(themeId: String): ThemeEntry =

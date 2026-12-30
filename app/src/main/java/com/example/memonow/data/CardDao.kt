@@ -5,8 +5,12 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
+import com.example.memonow.intake.SmsIntake
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 
 @Dao
 interface CardDao {
@@ -38,6 +42,30 @@ interface CardDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: CardEntity): Long
+
+    /**
+     * 短信入库原子去重：查重与插入在同一 Room 事务内完成，
+     * 避免 SmsReceiver 广播与通知栏兜底并发时「getAll→判定→insert」双双通过。
+     * 重复返回 null，成功返回新行 id。
+     */
+    @Transaction
+    suspend fun insertIfNoSmsDuplicate(
+        entity: CardEntity,
+        key: String,
+        dayStart: Long,
+        dayEnd: Long
+    ): Long? {
+        val duplicate = getAll().any { old ->
+            old.kind == "PARCEL" &&
+                old.createdAt in dayStart..dayEnd &&
+                SmsIntake.dedupeKey(
+                    runCatching { Json.decodeFromString<Map<String, String>>(old.fieldsJson) }
+                        .getOrDefault(emptyMap()),
+                    old.createdAt
+                ) == key
+        }
+        return if (duplicate) null else insert(entity)
+    }
 
     @Update
     suspend fun update(entity: CardEntity)

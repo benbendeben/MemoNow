@@ -430,12 +430,41 @@ object TextParser {
     private fun all(t: String, re: Regex): List<String> =
         re.findAll(t).map { it.value }.toList()
 
+    /** 场馆 / 接种点后缀 */
+    private val VENUE_SUFFIX = """(?:体育场|体育馆|足球场|球馆|文化中心|中心|梅奔)"""
+    private val SITE_SUFFIX = """(?:卫生服务中心|社区卫生中心|接种门诊|医院|卫生院)"""
+
+    /**
+     * 引导词后的实体名：只取引导词之后到实体后缀之前的最短片段。
+     * 杜绝「周杰伦演唱会地点在梅赛德斯奔驰文化中心」「场馆浦东足球场」把引导词吞进值里。
+     */
+    private fun guidedEntity(t: String, guide: String, suffix: String, maxLen: Int = 20): String =
+        Regex("""(?:$guide)\s*[:：=]?\s*([\u4e00-\u9fa5A-Za-z0-9·]{2,$maxLen}?(?:$suffix))""")
+            .find(t)?.groupValues?.get(1).orEmpty()
+
+    /** 完整「日期 + 时刻」相邻片段：用于把「2026-11-22 14:30 起飞」还原为完整时刻 */
+    private val DATETIME_SPAN = Regex("""\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?\s*\d{1,2}[:：]\d{2}""")
+
+    private fun slotTime(t: String, times: List<String>): String {
+        val hhmm = times.firstOrNull().orEmpty()
+        if (hhmm.isBlank()) return ""
+        DATETIME_SPAN.findAll(t).map { it.value.replace('：', ':').replace(Regex("""\s+"""), " ") }
+            .firstOrNull { it.endsWith(" $hhmm") }?.let { return it }
+        return hhmm
+    }
+
+    private val VS_RE = Regex("""([\u4e00-\u9fa5A-Za-z0-9]{2,12})(\s*(?:vs|VS|对阵|对)\s*)([\u4e00-\u9fa5A-Za-z0-9]{2,12})""")
+    private val LEAGUE_PREFIX = Regex("""^(?:中超联赛|中甲联赛|英超联赛|西甲联赛|德甲联赛|意甲联赛|法甲联赛|欧冠联赛|中超|中甲|中乙|英超|西甲|德甲|意甲|法甲|欧冠|亚冠|NBA|CBA|世界杯|亚洲杯|足协杯|联赛)\s*""")
+    /** 疫苗名不得包含「去接种 / 明早 / 提醒」等动词、时间状语 */
+    private val VACCINE_VERB = Regex("""[去打注接提醒明今昨前往请到在带别忘您我]""")
+
     private fun slots(t: String): Slots {
         val route = Regex("""([\u4e00-\u9fa5A-Za-z0-9·]{2,12})\s*(?:→|➜|—>|->|至)\s*([\u4e00-\u9fa5A-Za-z0-9·]{2,12})""").find(t)
         val carSeat = Regex("""(\d{1,3})\s*车(?:厢)?\s*(\d{1,3}\s*[A-Fa-f]?|[A-Fa-f]\s*\d{1,2})\s*座?""").find(t)
 
         val datesRe = Regex("""\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?|\d{1,2}月\d{1,2}日""")
         val timesRe = Regex("""\d{1,2}[:：]\d{2}""")
+        val times = all(t, timesRe).map { it.replace('：', ':') }
         // 取件码走专用句式抽取：只认「取件码为X」「凭X」「请凭X取件」，
         // 排除「尾号 / 运单号」，且不再做裸数字兜底（见 pickupCodeOf 注释）。
         val code = pickupCodeOf(t)
@@ -446,10 +475,14 @@ object TextParser {
             1
         ).ifBlank { first(t, Regex("""(\d{1,2}[:：]\d{2})\s*前"""), 1).replace('：', ':') }
 
+        val vaccineName = first(t, Regex("""([\u4e00-\u9fa5A-Za-z0-9]{2,8})疫苗"""), 1)
+            .takeIf { it.isNotBlank() && !VACCINE_VERB.containsMatchIn(it) }
+            ?.let { it + "疫苗" }.orEmpty()
+
         return Slots(
             train = first(t, Regex("""(?<![A-Za-z0-9])([GDCZKTS]\d{2,5})(?![A-Za-z0-9])"""), 1),
             flight = first(t, Regex("""(?<![A-Za-z0-9])([A-Z]{2}\d{2,4})(?![A-Za-z0-9])"""), 1),
-            times = all(t, timesRe).map { it.replace('：', ':') },
+            times = times,
             dates = all(t, datesRe),
             monies = all(t, Regex("""[¥￥]\s*\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s*(?:元|块)""")),
             car = carSeat?.groupValues?.getOrNull(1).orEmpty(),
@@ -463,23 +496,32 @@ object TextParser {
             courier = CourierParser.courierOf(t),
             address = addressOf(t),
             valid = valid.replace('：', ':'),
-            plate = first(t, Regex("""[\u4e00-\u9fa5][A-Z][·\-]?[A-Z0-9]{5}""")),
+            // 新能源车牌 6 位（沪AD12345），普通车牌 5 位（沪A12345），后边界必须不是字母数字
+            plate = first(t, Regex("""[\u4e00-\u9fa5][A-Z][·\-]?[A-Z0-9]{5,6}(?![A-Z0-9])""")),
             area = first(t, Regex("""[A-Z]\d{1,2}[-－][A-Z]?\d{1,3}|[A-Z]\d{1,2}\s*层|地下\s*\d\s*层|[BF]\d{1,2}""")),
             // 实体名一律要求关键词前有 ≥2 个字符，避免把标签词本身当成值
             shop = first(t, Regex("""[\u4e00-\u9fa5A-Za-z0-9]{2,}(?:咖啡|餐厅|奶茶|面包|便利|食堂|小店|商铺|门店|店)""")),
             cinema = first(t, Regex("""[\u4e00-\u9fa5A-Za-z0-9]{2,}(?:影城|影院|影剧院)""")),
             hall = first(t, Regex("""\d+\s*号厅|IMAX\s*\d*\s*号?厅?|[A-Z]\s*厅""")),
-            venue = first(t, Regex("""[\u4e00-\u9fa5A-Za-z0-9]{2,}(?:体育场|体育馆|足球场|球馆|文化中心|梅奔|中心)""")),
-            vs = first(t, Regex("""[\u4e00-\u9fa5A-Za-z0-9]+\s*(?:vs|VS|对阵|对)\s*[\u4e00-\u9fa5A-Za-z0-9]+""")),
-            bank = first(t, Regex("""招商银行|工商银行|建设银行|农业银行|中国银行|交通银行|浦发银行|中信银行|民生银行|光大银行|平安银行|兴业银行|广发银行|招行|工行|建行|农行|中行|交行""")),
+            venue = guidedEntity(t, """地点在|场馆(?:在)?|场地(?:在)?|位于|举办地|在""", VENUE_SUFFIX)
+                .ifBlank { first(t, Regex("""([\u4e00-\u9fa5A-Za-z0-9·]{2,12}$VENUE_SUFFIX)"""), 1) },
+            vs = VS_RE.find(t)?.let { m ->
+                LEAGUE_PREFIX.replace(m.groupValues[1], "") + m.groupValues[2] + m.groupValues[3]
+            }.orEmpty(),
+            bank = first(t, Regex("""招商银行|工商银行|建设银行|农业银行|中国银行|交通银行|浦发银行|中信银行|民生银行|光大银行|平安银行|兴业银行|广发银行|招行|工行|建行|农行|中行|交行"""))
+                .ifBlank { first(t, Regex("""[\u4e00-\u9fa5]{2,}银行""")) },
             dose = first(t, Regex("""第[一二三四五六七八九十\d]+[针剂次]|加强针|首针""")),
-            vaccine = first(t, Regex("""[\u4e00-\u9fa5]{1,}疫苗""")),
-            site = first(t, Regex("""[\u4e00-\u9fa5]{2,}(?:卫生服务中心|社区卫生中心|接种门诊|医院|卫生院)""")),
+            vaccine = vaccineName,
+            site = guidedEntity(t, """接种点(?:在)?|接种地点(?:在)?|前往|地点在|在""", SITE_SUFFIX)
+                .ifBlank { first(t, Regex("""([\u4e00-\u9fa5]{2,12}$SITE_SUFFIX)"""), 1) },
             curNo = first(t, Regex("""(?:当前号|叫号|现在叫到|现号)\s*[:：=]?\s*([A-Z]?\d{2,4})"""), 1),
             myNo = first(t, Regex("""(?:我的号|您的号|取号|排队号)\s*[:：=]?\s*([A-Z]?\d{2,4})"""), 1),
-            // 只取「数字 + 单位」，不带「约 / 等待 / 预计」前缀
-            wait = Regex("""(\d+)\s*(分钟|人|位|号)""").find(t)?.let { it.groupValues[1] + it.groupValues[2] }.orEmpty(),
-            goods = first(t, Regex("""(?:已发货|已下单|已购买|购买了|下单成功)\s*[:：]\s*([^,，;；。|｜、\n]+)"""), 1),
+            // 只取「数字 + 单位」；「3 号窗口」是窗口编号，不是等待人数/时长
+            wait = Regex("""(\d+)\s*(分钟|人|位|号(?!窗口|厅|柜|房|铺|座|门|楼|包|箱))""")
+                .find(t)?.let { it.groupValues[1] + it.groupValues[2] }.orEmpty(),
+            goods = first(t, Regex("""(?:已发货|已下单|已购买|购买了|下单成功)\s*[:：]\s*([^,，;；。|｜、\n]+)"""), 1)
+                .ifBlank { first(t, Regex("""(?:您)?购买的?([^,，;；。|｜、\n]{2,20}?)(?=已发货|已下单|已购买|购买了|下单成功|[,，;；。|｜\n]|$)"""), 1) }
+                .ifBlank { first(t, Regex("""(?:已发货|已下单|已购买|购买了|下单成功)\s+([^,，;；。|｜、\n]{2,20})"""), 1) },
             film = first(t, Regex("""《([^》]+)》"""), 1),
             concertName = first(t, Regex("""[\u4e00-\u9fa5A-Za-z0-9·]{2,20}(?:演唱会|音乐会|音乐节|话剧|演出)""")),
             items = t.split(Regex("""[\n|｜,，、;；]+""")).map { it.trim() }.filter { it.isNotBlank() }
@@ -500,7 +542,7 @@ object TextParser {
      * 取件码一律走 [pickupCodeOf] 的专用句式抽取（假码防护与多码都在这条路上）。
      */
     private val SEMANTIC_FIRST = setOf(
-        "有效期", "出场时限", "等待", "快递公司", "取件码", "取餐号"
+        "有效期", "出场时限", "等待", "快递公司", "取件码", "取餐号", "车牌"
     )
 
     private fun fieldValue(f: String, s: Slots, t: String): String {
@@ -513,13 +555,18 @@ object TextParser {
         return v
     }
 
+    private val TIME_ONLY = Regex("""^\d{1,2}[:：]\d{2}$""")
+
     private fun fieldValueRaw(f: String, s: Slots, t: String): String {
         if (f == "内容") return t.trim()
         if (f == "条目") return s.items.joinToString("|")
 
         if (f !in SEMANTIC_FIRST) {
             val labelled = byLabel(t, f)
-            if (labelled.isNotBlank()) return labelled
+            // 「到达 18:00 / 出发 14:30」是时刻，不是站名，交给航线/车次线路规则
+            if (labelled.isNotBlank() &&
+                !((f == "出发" || f == "到达") && TIME_ONLY.matches(labelled))
+            ) return labelled
         }
 
         return when (f) {
@@ -528,7 +575,7 @@ object TextParser {
             "到达" -> s.to
             "车厢" -> s.car
             "座位" -> s.seat.ifBlank { s.seatCn.ifBlank { s.seatNum } }
-            "发车时间", "起飞" -> s.times.firstOrNull().orEmpty()
+            "发车时间", "起飞" -> slotTime(t, s.times)
             "检票口", "登机口" -> s.gate
             "航班号" -> s.flight
             "取件码", "取餐号" -> s.code
@@ -543,19 +590,19 @@ object TextParser {
             "名称" -> s.concertName
             "影院" -> s.cinema
             "影厅" -> s.hall
-            "场次" -> s.times.firstOrNull().orEmpty()
+            "场次" -> slotTime(t, s.times)
             "场馆" -> s.venue
-            "时间" -> s.times.firstOrNull() ?: s.dates.firstOrNull().orEmpty()
+            "时间" -> slotTime(t, s.times).ifBlank { s.dates.firstOrNull().orEmpty() }
             "票档", "金额" -> s.monies.firstOrNull().orEmpty()
             "对阵" -> s.vs
             "车位/区域" -> s.area
             "车牌" -> s.plate
-            "出场时限" -> s.valid.ifBlank { s.times.firstOrNull().orEmpty() }
+            "出场时限" -> s.valid.ifBlank { slotTime(t, s.times) }
             "商品" -> s.goods
             "银行" -> s.bank
             "还款日", "截止日", "日期" -> s.dates.firstOrNull().orEmpty()
-            "目标时间" -> s.dates.firstOrNull() ?: s.times.firstOrNull().orEmpty()
-            "起始时间" -> s.times.firstOrNull() ?: s.dates.firstOrNull().orEmpty()
+            "目标时间" -> s.dates.firstOrNull() ?: slotTime(t, s.times)
+            "起始时间" -> slotTime(t, s.times).ifBlank { s.dates.firstOrNull().orEmpty() }
             "剂次" -> s.dose
             "疫苗名" -> s.vaccine
             "接种点" -> s.site
@@ -591,42 +638,73 @@ object TextParser {
      */
     fun parseStrict(kind: CardKind, raw: String): Map<String, String> = extract(kind, raw)
 
+    /** 加权语义信号：主语义（取件码 / 演唱会 / 提醒…）权重高于场景词（机场 / 场次 / 场馆…） */
+    private data class KindSignal(val kind: CardKind, val re: Regex, val weight: Int, val cap: Int = 2)
+
+    private val KIND_SIGNALS: List<KindSignal> = listOf(
+        // 取拿
+        KindSignal(CardKind.PARCEL, Regex("""取件码|取件号|取件编号|取件编码|取货码|取货号|提货码|提货编号|签收码|操作码|货品码|包裹码|快件码|取票码|取件編號|提貨號碼"""), 12),
+        KindSignal(CardKind.PARCEL, Regex("""快递|速递|包裹|驿站|丰巢|自提柜|代收|取件|取货|提货|货号|快件"""), 6),
+        KindSignal(CardKind.PARCEL, Regex("""(?:^|[^A-Za-z0-9])凭\s*[A-Za-z0-9]"""), 4),
+        KindSignal(CardKind.MEAL, Regex("""取餐号|取餐码|出餐|取餐|外卖|取货号"""), 12),
+        KindSignal(CardKind.QUEUE, Regex("""叫号|当前号|我的号|排队号|取号"""), 12),
+        KindSignal(CardKind.QUEUE, Regex("""排队|预计等待"""), 4),
+        // 出行
+        KindSignal(CardKind.TRAIN, Regex("""12306|车次|检票口|高铁|动车|列车|发车|车厢"""), 12),
+        KindSignal(CardKind.TRAIN, Regex("""(?<![A-Za-z0-9])[GDCZKTS]\d{2,5}(?![A-Za-z0-9])"""), 8, 1),
+        KindSignal(CardKind.FLIGHT, Regex("""航班|登机|起飞|机票|航站楼|值机"""), 10),
+        KindSignal(CardKind.FLIGHT, Regex("""(?<![A-Za-z0-9])[A-Z]{2}\d{2,4}(?![A-Za-z0-9])"""), 8, 1),
+        KindSignal(CardKind.FLIGHT, Regex("""机场"""), 3),
+        KindSignal(CardKind.PARKING, Regex("""停车|车位|车牌|出场时限"""), 12),
+        // 票务
+        KindSignal(CardKind.MOVIE, Regex("""电影|影院|影城|影剧院|IMAX""", RegexOption.IGNORE_CASE), 10),
+        KindSignal(CardKind.MOVIE, Regex("""《[^》]+》"""), 6, 1),
+        KindSignal(CardKind.MOVIE, Regex("""场次|影厅"""), 3),
+        KindSignal(CardKind.CONCERT, Regex("""演唱会|音乐会|音乐节|话剧|live""", RegexOption.IGNORE_CASE), 12),
+        KindSignal(CardKind.CONCERT, Regex("""场馆|票档"""), 2),
+        KindSignal(CardKind.MATCH, Regex("""赛事|球赛|对阵|比赛|联赛|\bvs\b""", RegexOption.IGNORE_CASE), 10),
+        KindSignal(CardKind.MATCH, Regex("""场馆"""), 2),
+        // 约会
+        KindSignal(CardKind.REMINDER, Regex("""提醒|别忘|备忘"""), 10),
+        KindSignal(CardKind.REMINDER, Regex("""吃药"""), 8),
+        KindSignal(CardKind.CHECKIN, Regex("""签到|打卡"""), 8),
+        KindSignal(CardKind.DATE, Regex("""约会|相亲"""), 12),
+        KindSignal(CardKind.ANNIVERSARY, Regex("""纪念日|周年"""), 12),
+        KindSignal(CardKind.VACCINE, Regex("""疫苗|接种|剂次"""), 8),
+        // 钱物
+        KindSignal(CardKind.SHOPPING, Regex("""已发货|已下单|已购买|下单成功|购物|订单|收货"""), 6),
+        KindSignal(CardKind.SHOPPING, Regex("""金额|[¥￥]\s*\d|\d+\s*元"""), 8),
+        KindSignal(CardKind.CREDIT, Regex("""信用卡|还款日|最后还款|账单.{0,12}还款"""), 12),
+        KindSignal(CardKind.CREDIT, Regex("""银行"""), 4, 1)
+    )
+
+    /** 同分时按专一程度排序，避免泛化类型抢主语义 */
+    private val KIND_TIE_ORDER: List<CardKind> = listOf(
+        CardKind.CREDIT, CardKind.CONCERT, CardKind.MATCH, CardKind.MOVIE,
+        CardKind.PARCEL, CardKind.MEAL, CardKind.QUEUE, CardKind.TRAIN,
+        CardKind.FLIGHT, CardKind.PARKING, CardKind.ANNIVERSARY, CardKind.DATE,
+        CardKind.VACCINE, CardKind.SHOPPING, CardKind.CHECKIN, CardKind.REMINDER
+    )
+
     /**
-     * 自动推断卡片类型：强语义特征优先，编号类正则兜底。
-     * 类型集合精简为 16 类后，识别不出强特征时统一回落到「提醒」（一个始终有效、
-     * 不含时间字段当标题风险的类型），不再返回已下线的待办 / 文本。
-     * 航班强特征（登机/起飞/机场）排在车次编号前，避免「机场T3」被判成车次；
-     * 车次编号要求 ≥2 位数字且前后不是字母数字。
+     * 自动推断卡片类型：按主语义加权打分，而非固定顺序抢占。
+     * 例：「演唱会门票 场次 19:30」→ 演唱会(12) > 场次(3)；
+     *     「取件码1234，地址:机场东路菜鸟驿站」→ 取件码(12)+快递/驿站(12) > 机场(3)；
+     *     「提醒：订单已发货，金额¥299」→ 购物(28) > 提醒(10)；
+     *     「提醒：明早去接种疫苗，别忘带身份证」→ 提醒(20) > 疫苗/接种(16)。
+     * 无强信号时统一回落到「提醒」，不返回已下线的类型。
      */
     fun detectKind(text: String): CardKind {
-        val strong = listOf(
-            CardKind.VACCINE to Regex("""疫苗|接种|剂次"""),
-            CardKind.CREDIT to Regex("""信用卡|还款日|最后还款|账单.*还款"""),
-            CardKind.CHECKIN to Regex("""签到|打卡"""),
-            CardKind.QUEUE to Regex("""叫号|当前号|我的号|排队号"""),
-            CardKind.FLIGHT to Regex("""航班|登机|起飞|机票|航站楼|值机|机场"""),
-            // 补「取货 / 货号 / 提货 / 代收」：驿站短信常不写「取件」二字，
-            // 例如「取货码1-3-4311」「凭70144取货」「已放…妈妈驿站」。
-            CardKind.PARCEL to Regex("""取件码|取件号|取件编号|取货码|快递|包裹|驿站|丰巢|自提柜|取件|取货|货号|提货|代收|签收码|操作码|提货编号"""),
-            CardKind.MEAL to Regex("""取餐号|取餐码|出餐|取餐|外卖"""),
-            CardKind.MOVIE to Regex("""电影|影院|影城|影厅|场次|IMAX""", RegexOption.IGNORE_CASE),
-            CardKind.CONCERT to Regex("""演唱会|音乐会|音乐节|话剧|live""", RegexOption.IGNORE_CASE),
-            CardKind.MATCH to Regex("""赛事|球赛|对阵|比赛|\bvs\b""", RegexOption.IGNORE_CASE),
-            CardKind.PARKING to Regex("""停车|车位|车牌"""),
-            CardKind.TRAIN to Regex("""12306|车次|检票口|高铁|动车|列车|发车|车厢"""),
-            CardKind.ANNIVERSARY to Regex("""纪念日|周年"""),
-            CardKind.DATE to Regex("""约会|相亲"""),
-            CardKind.REMINDER to Regex("""提醒|吃药|别忘|备忘"""),
-            CardKind.SHOPPING to Regex("""购物|已发货|订单|商品|收货|[¥￥]|\d+\s*元""")
-        )
-        for ((k, re) in strong) if (re.containsMatchIn(text)) return k
-
-        // 编号类兜底：车次 / 航班号（要求词边界与 ≥2 位数字）
-        if (Regex("""(?<![A-Za-z0-9])[GDCZKTS]\d{2,5}(?![A-Za-z0-9])""").containsMatchIn(text)) return CardKind.TRAIN
-        if (Regex("""(?<![A-Za-z0-9])[A-Z]{2}\d{2,4}(?![A-Za-z0-9])""").containsMatchIn(text)) return CardKind.FLIGHT
-
-        // 无法归类：回落到「提醒」（16 类内稳定有效），避免返回已下线的类型。
-        return CardKind.REMINDER
+        if (text.isBlank()) return CardKind.REMINDER
+        val scores = mutableMapOf<CardKind, Int>()
+        for (s in KIND_SIGNALS) {
+            val n = s.re.findAll(text).take(s.cap).count()
+            if (n > 0) scores[s.kind] = (scores[s.kind] ?: 0) + n * s.weight
+        }
+        return scores.entries
+            .sortedWith(compareByDescending<Map.Entry<CardKind, Int>> { it.value }
+                .thenBy { KIND_TIE_ORDER.indexOf(it.key) })
+            .firstOrNull()?.key ?: CardKind.REMINDER
     }
 
     /**
@@ -670,5 +748,30 @@ object TextParser {
             return cal.timeInMillis
         }
         return null
+    }
+
+    /**
+     * 统一时间键清单（SmartParser / SmsIntake / UI 收件箱确认共用同一口径）：
+     * 发车时间、起飞、有效期、场次、时间、还款日、日期、目标时间、起始时间、截止日、出场时限。
+     */
+    val TIME_KEYS: List<String> = listOf(
+        "发车时间", "起飞", "有效期", "场次", "时间", "还款日", "日期",
+        "目标时间", "起始时间", "截止日", "出场时限"
+    )
+
+    fun pickTimeValue(fields: Map<String, String>): String? =
+        TIME_KEYS.firstNotNullOfOrNull { k -> fields[k]?.trim()?.takeIf { it.isNotEmpty() } }
+
+    /** 由字段 + 原文推导 startAt；字段值是纯 HH:mm 时优先与原文紧邻的完整日期合成 */
+    fun resolveStartAt(fields: Map<String, String>, raw: String): Long? {
+        val value = pickTimeValue(fields) ?: return null
+        val hhmm = Regex("""^\d{1,2}[:：]\d{2}$""")
+        val merged = if (hhmm.matches(value)) {
+            val span = Regex("""(\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?)\s*(\d{1,2}[:：]\d{2})""").find(raw)
+            if (span != null && span.groupValues[2].replace('：', ':') == value.replace('：', ':')) {
+                "${span.groupValues[1]} ${span.groupValues[2]}"
+            } else value
+        } else value
+        return parseTime(merged)
     }
 }

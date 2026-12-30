@@ -30,7 +30,7 @@ class SmartParser @Inject constructor(
     fun regexOnly(raw: String, forcedKind: CardKind? = null): ParsedResult {
         val kind = forcedKind ?: TextParser.detectKind(raw)
         val fields = TextParser.parse(kind, raw)
-        return ParsedResult(kind, fields, TextParser.parseTime(pickTime(fields)))
+        return ParsedResult(kind, fields, TextParser.resolveStartAt(fields, raw))
     }
 
     /** 正则 + 语义片段双路（异步）。同样支持锁定类型。 */
@@ -44,9 +44,7 @@ class SmartParser @Inject constructor(
             for ((type, value) in entities) {
                 val target = when (type) {
                     // 只往「该类型声明过的字段」补，绝不凭空造字段
-                    "DATETIME" -> labels.firstOrNull {
-                        it.contains("时间") || it.contains("日") || it.contains("场次")
-                    }
+                    "DATETIME" -> labels.firstOrNull { it in TextParser.TIME_KEYS }
                     "FLIGHT" -> "航班号"
                     else -> null
                 }
@@ -59,13 +57,7 @@ class SmartParser @Inject constructor(
         } catch (_: Exception) {
             // 语义片段抽取失败不影响正则结果
         }
-        val startAt = base.startAt ?: TextParser.parseTime(pickTime(fields))
+        val startAt = base.startAt ?: TextParser.resolveStartAt(fields, raw)
         return ParsedResult(base.kind, fields, startAt, hints)
     }
-
-    private fun pickTime(fields: Map<String, String>): String? =
-        fields.entries.firstOrNull { (k, _) ->
-            k.contains("时间") || k.contains("日") || k.contains("场次") || k.contains("限")
-        }?.value
-            ?: fields["时间"] ?: fields["目标时间"] ?: fields["发车时间"] ?: fields["有效期"]
 }

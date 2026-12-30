@@ -3,7 +3,7 @@ package com.example.memonow.ui.cards
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -23,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.memonow.model.Card
@@ -55,14 +56,12 @@ import java.util.Locale
 
 private val STUB_WIDTH = 88.dp
 private val NOTCH = 20.dp
-/** 票券本体固定高度：用户选定的 140px 档，所有卡片等高、不随字段行数撑开 */
+/** 票券本体最小高度：保持 140dp 视觉档位，字段增多时按内容自适应撑高、不裁切（B04） */
 private val TICKET_HEIGHT = 140.dp
 /** 状态胶囊：固定深墨底 + 浅米字，深浅模式与 18 套主题下都保持票券印刷质感（对齐 HTML 预览） */
 private val BADGE_BG = Color(0xFF2A2620)
 private val BADGE_INK = Color(0xFFEDE7DA)
-/** 排版微调：统一的字间距 / 段间距（字距更松、行距更舒展），票券与操作区共用 */
-private val TITLE_TRACKING = 1.sp
-private val LABEL_TRACKING = 1.sp
+/** 排版微调：统一的字间距 / 段间距，票券与操作区共用 */
 private val VALUE_TRACKING = 0.5.sp
 private val BTN_TRACKING = 0.5.sp
 private val ROW_MIN = 18.dp
@@ -125,15 +124,18 @@ fun CardView(
 }
 
 /** 票券外壳：存根 + 撕票线 + 主券 + 齿孔缺口。各卡片只提供主券里的字段行。
- *  版式对齐图二（用户选定的票券设计）：放大存根、超大衬线大标题、深色胶囊状态徽标、
- *  舒展的衬线大字字段行；无顶部色条、无拼音、票券内不放任何操作按钮。
- *  本体固定 140.dp 高（用户选定的档位），字段区不撑高、超长值省略号收住，保证所有卡片等高。 */
+ *  版式保持票券形制（存根、衬线大标题、深色胶囊徽标、齿孔与条码），
+ *  但本体改为「最小 140dp + 按内容自适应高度」：存根底色与撕票虚线按实际高度绘制，
+ *  多至 6–8 行字段全部完整可见，不再裁切（B04）。类别图标与类别色同步呈现（B11）。 */
 @Composable
 private fun TicketShell(
     card: Card,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val pal = LocalTicketPalette.current
+    val accent = accentFor(card.themeId)
+    val customCategory = card.fields["自定义类别"]?.takeIf { it.isNotBlank() }
+    val stubLabel = customCategory ?: Card.LABELS[card.kind].orEmpty()
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -143,94 +145,109 @@ private fun TicketShell(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(TICKET_HEIGHT)
+                .defaultMinSize(minHeight = TICKET_HEIGHT)
                 .clip(RoundedCornerShape(14.dp))
                 .background(pal.paper)
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(TICKET_HEIGHT)
+                    .defaultMinSize(minHeight = TICKET_HEIGHT)
             ) {
-                // 存根区：大号衬线类别名 / 票号 / 密集条码
-                Column(
-                    modifier = Modifier
-                        .width(STUB_WIDTH)
-                        .fillMaxHeight()
-                        .background(pal.stub)
-                        .padding(vertical = 12.dp, horizontal = 5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = Card.LABELS[card.kind].orEmpty(),
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 19.sp,
-                        letterSpacing = 3.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = pal.ink,
-                        maxLines = 2,
-                        textAlign = TextAlign.Center
+                // 存根底色与竖向撕票虚线按票券实际高度绘制，随内容一起延长
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val stubPx = STUB_WIDTH.toPx()
+                    drawRect(
+                        color = pal.stub,
+                        topLeft = Offset.Zero,
+                        size = Size(stubPx, size.height)
                     )
-                    Text(
-                        text = "NO." + card.id.toString().padStart(4, '0').takeLast(4),
-                        fontSize = 9.sp,
-                        letterSpacing = 1.sp,
-                        color = pal.soft,
-                        maxLines = 1
-                    )
-                    Barcode(card.id)
-                }
-
-                // 竖向撕票虚线
-                Canvas(
-                    modifier = Modifier
-                        .width(2.dp)
-                        .fillMaxHeight()
-                ) {
                     drawLine(
                         color = pal.tear,
-                        start = Offset(0f, 0f),
-                        end = Offset(0f, size.height),
+                        start = Offset(stubPx - 1.dp.toPx(), 0f),
+                        end = Offset(stubPx - 1.dp.toPx(), size.height),
                         strokeWidth = 1.6f,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f)
                     )
                 }
-
-                // 主券区：标题固定顶部；字段区在剩余高度内垂直均匀铺满，不裁切、底部不留空
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(horizontal = 13.dp, vertical = 11.dp),
-                    horizontalAlignment = Alignment.Start
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = card.title,
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = TITLE_TRACKING,
-                            color = pal.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        StatusBadge(card)
-                    }
-                    // 字段区占满标题以下的剩余高度并垂直均匀铺开：
-                    // 4 行不裁切、2 行地址自然下移、底部不留大片空白
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    // 存根区：类别矢量图标 + 类别名 / 票号 / 密集条码
                     Column(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        verticalArrangement = Arrangement.SpaceEvenly
+                        modifier = Modifier
+                            .width(STUB_WIDTH)
+                            .defaultMinSize(minHeight = TICKET_HEIGHT - 24.dp)
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        content()
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = categoryIcon(card.kind, customCategory),
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = stubLabel,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 16.sp,
+                            letterSpacing = 1.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = pal.ink,
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "NO." + card.id.toString().padStart(4, '0').takeLast(4),
+                            fontSize = 9.sp,
+                            letterSpacing = 1.sp,
+                            color = pal.soft,
+                            maxLines = 1
+                        )
+                        Barcode(card.id)
+                    }
+
+                    // 主券区：标题自适应字号/两行换行；字段区自然铺开、不设固定高度
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = card.title,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = adaptiveTitleSize(card.title),
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.sp,
+                                color = pal.ink,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            StatusBadge(card)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            content()
+                        }
                     }
                 }
             }
@@ -253,6 +270,14 @@ private fun TicketShell(
                 .background(pal.pageBg)
         )
     }
+}
+
+/** 标题字号随字数收缩 + 最多两行，避免「信用卡还款」在 360dp 屏被单行截断 */
+private fun adaptiveTitleSize(title: String): TextUnit = when {
+    title.length <= 4 -> 28.sp
+    title.length <= 7 -> 23.sp
+    title.length <= 11 -> 19.sp
+    else -> 16.sp
 }
 
 /** 存根上的装饰条码：由卡片 id 确定性生成，纯装饰、不含真实编码。 */
@@ -291,9 +316,9 @@ private fun StatusBadge(card: Card) {
         Text(
             text = label,
             fontFamily = FontFamily.Serif,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = TITLE_TRACKING,
+            letterSpacing = 0.sp,
             color = BADGE_INK,
             maxLines = 1
         )
@@ -505,44 +530,80 @@ private fun formatClock(ms: Long?): String =
 @Composable
 private fun FieldRow(label: String, value: String) {
     val pal = LocalTicketPalette.current
-    if (value.isBlank()) return
-    // 图二版式：左侧衬线小标签固定列宽，右侧衬线大字值；固定行高 + 省略号，保证票券等高
+    val text = value.trim()
+    if (text.isBlank()) return
+    var expanded by remember(text) { mutableStateOf(false) }
+    val expandable = text.length > 9
+    // 长值自动降字号 + 最多 2 行，点按可展开全文（B10③）
+    val fontSize = when {
+        text.length <= 9 -> 16.sp
+        text.length <= 18 -> 14.sp
+        else -> 12.sp
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = ROW_MIN),
-        verticalAlignment = Alignment.CenterVertically
+            .defaultMinSize(minHeight = ROW_MIN)
+            .then(if (expandable) Modifier.clickable { expanded = !expanded } else Modifier),
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             label,
             fontFamily = FontFamily.Serif,
-            fontSize = 12.sp,
-            letterSpacing = LABEL_TRACKING,
+            fontSize = 11.sp,
+            letterSpacing = 0.sp,
             color = pal.soft,
             maxLines = 1,
-            modifier = Modifier.width(60.dp)
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(64.dp).padding(top = 2.dp)
         )
         Text(
-            value,
+            text,
             fontFamily = FontFamily.Serif,
-            fontSize = 16.sp,
+            fontSize = fontSize,
             letterSpacing = VALUE_TRACKING,
             color = pal.ink,
-            maxLines = 1,
+            maxLines = if (expanded) Int.MAX_VALUE else if (expandable) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
     }
 }
 
+/** startAt 为空时回退读取时间字段，保证「有效期 / 发车时间」不因历史缺 startAt 而消失（B01 UI） */
+private fun effectiveTime(card: Card, vararg keys: String): String? =
+    card.startAt?.let { formatTime(it) }
+        ?: keys.firstNotNullOfOrNull { k -> card.fields[k]?.trim()?.takeIf { it.isNotEmpty() } }
+        ?: Card.timeKeyOf(card.fields)?.let { card.fields[it]?.trim()?.takeIf { it.isNotEmpty() } }
+
+/** 空值跳过拼接：缺「到达」不显示「北京 → 」，缺「车厢」不显示「 车 12 座」（B10④） */
+private fun joinRoute(from: String?, to: String?): String {
+    val a = from?.trim().orEmpty()
+    val b = to?.trim().orEmpty()
+    return when {
+        a.isNotEmpty() && b.isNotEmpty() -> "$a → $b"
+        a.isNotEmpty() -> a
+        b.isNotEmpty() -> b
+        else -> ""
+    }
+}
+
+private fun joinCarSeat(car: String?, seat: String?): String {
+    val a = car?.trim().orEmpty()
+    val b = seat?.trim().orEmpty()
+    val carPart = a.takeIf { it.isNotEmpty() }?.let { if (it.endsWith("车")) it else "${it}车" }
+    val seatPart = b.takeIf { it.isNotEmpty() }?.let { if (it.endsWith("座")) it else "${it}座" }
+    return listOfNotNull(carPart, seatPart).joinToString(" ")
+}
+
 @Composable
 private fun TrainCard(card: Card) {
     TicketShell(card) {
         FieldRow("车次", card.fields["车次"].orEmpty())
+        FieldRow("行程", joinRoute(card.fields["出发"], card.fields["到达"]))
+        FieldRow("发车", effectiveTime(card, "发车时间").orEmpty())
         FieldRow("检票口", card.fields["检票口"].orEmpty())
-        FieldRow("行程", "${card.fields["出发"].orEmpty()} → ${card.fields["到达"].orEmpty()}")
-        FieldRow("车厢/座位", "${card.fields["车厢"].orEmpty()} 车 ${card.fields["座位"].orEmpty()} 座")
-        card.startAt?.let { FieldRow("发车", formatTime(it)) }
+        FieldRow("车厢/座位", joinCarSeat(card.fields["车厢"], card.fields["座位"]))
     }
 }
 
@@ -552,24 +613,31 @@ private fun ExpressCard(card: Card) {
         FieldRow("取件码", card.fields["取件码"].orEmpty())
         // 快递公司名已作为票券大标题（card.title）展示，不再重复列为字段行
         FieldRow("地址", card.fields["地址"].orEmpty())
-        card.startAt?.let { FieldRow("有效期至", formatTime(it)) }
+        FieldRow("有效期至", effectiveTime(card, "有效期").orEmpty())
     }
 }
 
 @Composable
 private fun ReminderCard(card: Card) {
     TicketShell(card) {
-        FieldRow("时间", card.fields["时间"].orEmpty())
+        // 去重：只显示一条有效时间（startAt 优先，回退「时间」字段），不再同时显示「时间」与「提醒于」
+        FieldRow("提醒于", effectiveTime(card, "时间").orEmpty())
         FieldRow("备注", card.fields["备注"].orEmpty())
-        card.startAt?.let { FieldRow("提醒于", formatTime(it)) }
     }
 }
 
-/** 通用票券：覆盖三种专属版式之外的类型，逐行列出该类型的字段。 */
+/** 通用票券：覆盖三种专属版式之外的类型，逐行列出该类型的字段；
+ *  若已有时间字段则不再重复展示 startAt，否则统一展示有效 startAt（B10①）。 */
 @Composable
 private fun GenericCard(card: Card) {
     TicketShell(card) {
-        card.fields.forEach { (k, v) -> FieldRow(k, v) }
+        card.fields.forEach { (k, v) -> if (k != "自定义类别") FieldRow(k, v) }
+        val hasTimeField = card.fields.keys.any { k ->
+            Card.isDisplayTimeField(k) && !card.fields[k].isNullOrBlank()
+        }
+        if (card.startAt != null && !hasTimeField) {
+            FieldRow("时间", formatTime(card.startAt))
+        }
     }
 }
 

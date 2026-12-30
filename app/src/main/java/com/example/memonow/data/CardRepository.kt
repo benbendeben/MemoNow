@@ -4,13 +4,15 @@ import android.content.Context
 import com.example.memonow.display.WidgetRefresh
 import com.example.memonow.intake.SmsIntake
 import com.example.memonow.model.Card
-import com.example.memonow.model.CardKind
 import com.example.memonow.model.CardStatus
 import com.example.memonow.model.DEFAULT_SNOOZE_MS
 import com.example.memonow.schedule.CardScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,23 +43,31 @@ class CardRepository @Inject constructor(
         return id
     }
 
+    /** 进程内串行化短信入库，配合 CardDao 事务保证同一 dedupeKey 并发只写一条 */
+    private val smsIngestLock = Mutex()
+
     /**
      * 短信实时入库（2026-11-13）：与通知栏草稿共用 [SmsIntake] 的纯逻辑，不做第二套解析。
      * 只有「取件类 + 有取件码」才会直接写正式卡片；其余返回 null，交给草稿链路。
      * 去重口径：同取件码 + 同地址 + 同一天视为同一条短信，避免广播重发 / 短信重发产生两张卡。
+     * 并发安全：Mutex 串行化 + Room @Transaction 内查重插入（跨进程也由 SQLite 事务保证）。
      * @return 成功入库的卡片；解析失败或重复时返回 null。
      */
-    suspend fun addFromSms(text: String): Card? {
-        val card = SmsIntake.parse(text) ?: return null
+    suspend fun addFromSms(text: String): Card? = smsIngestLock.withLock {
+        val card = SmsIntake.parse(text) ?: return@withLock null
         val key = SmsIntake.dedupeKey(card.fields, card.createdAt)
-        val duplicate = dao.getAll().map { it.toCard() }.any { old ->
-            old.kind == CardKind.PARCEL &&
-                SmsIntake.sameDay(old.createdAt, card.createdAt) &&
-                SmsIntake.dedupeKey(old.fields, old.createdAt) == key
-        }
-        if (duplicate) return null
-        add(card)
-        return card
+        val cal = Calendar.getInstance().apply { timeInMillis = card.createdAt }
+        val dayStart = cal.apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val dayEnd = dayStart + 24L * 60 * 60 * 1000
+        val id = dao.insertIfNoSmsDuplicate(card.toEntity(), key, dayStart, dayEnd)
+            ?: return@withLock null
+        val saved = card.copy(id = id)
+        scheduler.schedule(saved)
+        notifyWidget()
+        saved
     }
 
     suspend fun update(card: Card) {

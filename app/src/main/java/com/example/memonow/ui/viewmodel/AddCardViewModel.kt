@@ -15,12 +15,16 @@ import com.example.memonow.intake.OcrTextCleaner
 import com.example.memonow.model.Card
 import com.example.memonow.model.CardEdit
 import com.example.memonow.model.CardKind
-import com.example.memonow.model.CardStatus
 import com.example.memonow.model.ShowMode
+import com.example.memonow.model.TimePrecision
+import com.example.memonow.model.formatDateTime
 import com.example.memonow.theme.DEFAULT_THEME_ID
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 
 @HiltViewModel
@@ -56,6 +60,19 @@ class AddCardViewModel @Inject constructor(
 
     private val _message = mutableStateOf<String?>(null)
     val message: State<String?> = _message
+
+    /** 强校验错误提示（B13）：与提示性 message 分离，以错误色展示并阻止保存 */
+    private val _error = mutableStateOf<String?>(null)
+    val error: State<String?> = _error
+
+    /** 自定义类别入口（B13）：保持 16 类枚举不变，以「提醒」类 + 自定义名称 + 18 色任选实现 */
+    private val _customMode = mutableStateOf(false)
+    val customMode: State<Boolean> = _customMode
+    private val _customName = mutableStateOf("")
+    val customName: State<String> = _customName
+    private val _customThemeId = mutableStateOf(DEFAULT_THEME_ID)
+    val customThemeId: State<String> = _customThemeId
+    private var kindBeforeCustom: CardKind = CardKind.PARCEL
 
     /**
      * 识别失败弹窗。旧版失败只往 [message] 塞一行小字，混在长表单里用户根本看不到，
@@ -103,13 +120,10 @@ class AddCardViewModel @Inject constructor(
      */
     private val _dueText = mutableStateOf("")
     val dueText: State<String> = _dueText
-    fun setDueText(v: String) { _dueText.value = v }
+    fun setDueText(v: String) { _dueText.value = v; _error.value = null }
 
-    // 双路校验推断出的时间（仅新建时保存取用；编辑时一律以到期日输入框为准）
+    // 双路校验推断出的时间（仅新建时作为最后兜底）
     private var pickedTime: Long? = null
-
-    init {
-    }
 
     /** 从列表点「修改」进入：读回原卡片、回显全部字段与到期日，并锁定类型 */
     fun loadForEdit(id: Long) {
@@ -132,10 +146,15 @@ class AddCardViewModel @Inject constructor(
             card.fields.keys.filter { it !in declared }.forEach { fields[it] = card.fields[it].orEmpty() }
             _raw.value = ""
             pickedTime = null
+            _error.value = null
             initialDueText = CardEdit.formatDue(card.startAt)
             _dueText.value = initialDueText
             // 用字段表铺好之后的规范化值（空串而非 null），保证与 save() 里的比较口径一致
             initialTimeFieldValue = Card.timeFieldOf(card.kind)?.let { fields[it].orEmpty() }
+            val custom = card.fields["自定义类别"].orEmpty()
+            _customMode.value = custom.isNotBlank()
+            _customName.value = custom.take(10)
+            _customThemeId.value = card.themeId
             _message.value = "只改需要更正的内容即可；保存后原状态、完成记录与创建时间都会保留"
         }
     }
@@ -157,19 +176,44 @@ class AddCardViewModel @Inject constructor(
 
     fun setKind(k: CardKind) {
         // 即使点的是当前已选类型，也视为用户明确确认过，必须锁定
+        if (_customMode.value) {
+            _customMode.value = false
+            _customName.value = ""
+        }
         kindPinnedByUser = true
         if (k == _kind.value) return
         _kind.value = k
         resetFields()
+        _error.value = null
     }
+
+    fun setCustomMode(enabled: Boolean) {
+        if (enabled == _customMode.value) return
+        _error.value = null
+        if (enabled) {
+            kindBeforeCustom = _kind.value
+            _customMode.value = true
+            kindPinnedByUser = true
+            _kind.value = CardKind.REMINDER
+            resetFields()
+        } else {
+            _customMode.value = false
+            _customName.value = ""
+            _kind.value = kindBeforeCustom
+            resetFields()
+        }
+    }
+
+    fun setCustomName(v: String) { _customName.value = v.take(10); _error.value = null }
+    fun setCustomThemeId(id: String) { _customThemeId.value = id; _error.value = null }
 
     private fun resetFields() {
         fields.clear()
         Card.FIELD_LABELS[_kind.value]?.forEach { fields[it] = "" }
     }
 
-    fun setRaw(t: String) { _raw.value = t }
-    fun updateField(label: String, v: String) { fields[label] = v }
+    fun setRaw(t: String) { _raw.value = t; _error.value = null }
+    fun updateField(label: String, v: String) { fields[label] = v; _error.value = null }
 
     /**
      * 把识别结果写入字段表。
@@ -252,35 +296,90 @@ class AddCardViewModel @Inject constructor(
         }
     }
 
+    /** 保存前强校验（B13）：空标题 / 超长文本 / 非法时间一律拦截并给出具体错误 */
+    private fun validate(filled: Map<String, String>): String? {
+        if (_raw.value.length > 2000) return "粘贴原文最多 2000 字，请精简后再试"
+        if (_customMode.value && _customName.value.isBlank()) return "请填写自定义类别名称"
+        val title = if (_customMode.value) _customName.value.trim() else deriveTitle(filled)
+        if (title.isBlank()) return "卡片标题不能为空，请填写类别名称或至少一个字段"
+        if (title.length > 20) return "标题最多 20 个字，当前 ${title.length} 个字"
+        if (filled.isEmpty()) return "请至少填写一个字段"
+        val codeKeys = setOf("取件码", "取餐号", "车次", "航班号", "检票口", "登机口")
+        for ((k, v) in filled) {
+            val maxLen = if (k in codeKeys) 20 else 60
+            if (v.length > maxLen) return "「$k」最多 $maxLen 个字，请精简后再保存"
+            if (Card.isTimeField(k) && TextParser.parseTime(v) == null)
+                return "「$k」时间格式不正确，请点开重新选择"
+        }
+        val due = _dueText.value.trim()
+        if (due.isNotEmpty() && CardEdit.parseDue(due) == null)
+            return "到期日格式应为 yyyy-MM-dd，请点开重新选择"
+        return null
+    }
+
     fun save() {
         val filled = fields.filterValues { it.isNotBlank() }
-        if (filled.isEmpty()) {
-            _message.value = "请至少填写一个字段"
+        val err = validate(filled)
+        if (err != null) {
+            _error.value = err
             return
         }
+        _error.value = null
+
+        // 自定义类别仍以 16 类内的「提醒」存储，名称与所选主题色落到卡片上
+        val savedKind = if (_customMode.value) CardKind.REMINDER else _kind.value
+        val savedFields = if (_customMode.value) filled + ("自定义类别" to _customName.value.trim()) else filled
+        val savedTitle = if (_customMode.value) _customName.value.trim() else deriveTitle(filled)
+        val savedThemeId = if (_customMode.value) _customThemeId.value else Card.themeIdFor(savedKind)
+
+        // 四入口统一时间优先级：本类时间字段 > 到期日 > 识别兜底，
+        // 修复「到期日 > 时间字段」导致同时填写时用户输入的时间被覆盖（B01）。
+        val tfLabel = Card.timeFieldOf(savedKind)
+        val tfValue = tfLabel?.let { savedFields[it] }
+        val tfMs = TextParser.parseTime(tfValue)
 
         // ===== 修改已有卡片：只改可编辑项，其余原样保留 =====
         val original = editingOriginal
         if (original != null) {
-            // 时间字段被用户重选时，startAt 必须跟着更新（否则发车时间等时间字段显示的还是旧值）；
-            // 没动过时间字段则仍按到期日输入框的既定规则处理，保留原始时分不变。
-            val tfLabel = Card.timeFieldOf(_kind.value)
-            val tfValue = tfLabel?.let { filled[it] }
+            val dueChanged = _dueText.value.trim() != initialDueText.trim()
             val tfChanged = !tfValue.isNullOrBlank() && tfValue != initialTimeFieldValue
-            val startAt = CardEdit.editStartAt(
-                original = original.startAt,
-                dueText = _dueText.value,
-                initialDueText = initialDueText,
-                timeFieldMs = TextParser.parseTime(tfValue),
-                timeFieldChanged = tfChanged
-            )
+            val finalFields = savedFields.toMutableMap()
+            val startAt = when {
+                // 用户重选了本类时间字段：直接采用新时间（含日期与时分秒）
+                tfChanged && tfMs != null -> tfMs
+                // 用户改了到期日：若本类有时间字段，同步字段日期但保留原时分，避免两处时间冲突
+                dueChanged -> {
+                    val dueMs = CardEdit.parseDue(_dueText.value)
+                    when {
+                        dueMs == null -> tfMs
+                        tfMs != null && tfLabel != null -> {
+                            val prec = Card.timePrecision(tfLabel) ?: TimePrecision.MINUTE
+                            val clock = SimpleDateFormat(
+                                if (prec == TimePrecision.SECONDS) "HH:mm:ss" else "HH:mm",
+                                Locale.CHINA
+                            ).format(Date(tfMs))
+                            val merged = formatDateTime(dueMs, TimePrecision.DATE) + " " + clock
+                            finalFields[tfLabel] = merged
+                            TextParser.parseTime(merged)
+                        }
+                        else -> CardEdit.resolveStartAt(original.startAt, _dueText.value, initialDueText)
+                    }
+                }
+                // 未改到期日也未改时间字段：时间字段仍优先，保证与新建/草稿/短信一致
+                tfMs != null -> tfMs
+                else -> CardEdit.resolveStartAt(original.startAt, _dueText.value, initialDueText)
+            }
             val updated = CardEdit.build(
                 original = original,
-                kind = _kind.value,
-                title = deriveTitle(filled),
-                fields = filled,
+                kind = savedKind,
+                title = savedTitle,
+                fields = finalFields,
                 startAt = startAt
-            )
+            ).let {
+                // 编辑原有自定义类不覆盖已存主题；仅新建自定义类别时应用所选主题
+                if (_customMode.value && original.fields["自定义类别"].isNullOrBlank())
+                    it.copy(themeId = savedThemeId) else it
+            }
             viewModelScope.launch {
                 repository.update(updated)
                 // 正在上屏（pinned）的卡片内容改了，通知与锁屏小组件同步刷新（同 id 覆盖，不会多出一条）
@@ -290,23 +389,15 @@ class AddCardViewModel @Inject constructor(
             return
         }
 
-        // ===== 新建卡片：到期日 > 时间字段 > 识别兜底。
-        // 用户用选择器明确选的时间字段（可能精确到秒）必须优先于识别时猜测的 pickedTime，
-        // 否则发车时间等字段会被旧的识别结果悄悄覆盖。 =====
-        val timeFieldLabel = Card.timeFieldOf(_kind.value)
-        val timeFieldValue = timeFieldLabel?.let { filled[it] }
-        val startAt = CardEdit.newStartAt(
-            dueMs = CardEdit.parseDue(_dueText.value),
-            fieldMs = TextParser.parseTime(timeFieldValue),
-            pickedMs = pickedTime
-        )
+        // ===== 新建卡片 =====
+        val startAt = tfMs ?: CardEdit.parseDue(_dueText.value) ?: pickedTime
         val card = Card(
-            kind = _kind.value,
-            title = deriveTitle(filled),
-            fields = filled,
+            kind = savedKind,
+            title = savedTitle,
+            fields = savedFields,
             startAt = startAt,
             showMode = ShowMode.AUTO,
-            themeId = DEFAULT_THEME_ID
+            themeId = savedThemeId
         )
         viewModelScope.launch {
             repository.add(card)

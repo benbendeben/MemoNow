@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +56,9 @@ import com.example.memonow.model.Card
 import com.example.memonow.model.CardKind
 import com.example.memonow.model.TimePrecision
 import com.example.memonow.model.formatDateTime
+import com.example.memonow.theme.THEME_CATALOG
+import com.example.memonow.theme.accentFor
+import com.example.memonow.ui.cards.categoryIcon
 import com.example.memonow.ui.viewmodel.AddCardViewModel
 import java.util.Calendar
 import java.util.TimeZone
@@ -81,7 +86,11 @@ fun AddCardScreen(
     val saved by viewModel.saved
     val message by viewModel.message
     val notice by viewModel.notice
+    val error by viewModel.error
     val dueText by viewModel.dueText
+    val customMode by viewModel.customMode
+    val customName by viewModel.customName
+    val customThemeId by viewModel.customThemeId
 
     val editing by viewModel.isEditing
     // 编辑态下 ViewModel 需要读一次数据库，载入完成前不展示空表单，避免误以为内容丢了
@@ -162,7 +171,7 @@ fun AddCardScreen(
                 // 用户要下滑才能用识别功能；横滑一行后识别区稳定落在首屏。
                 // 分组顺序仍共用 Card.KIND_GROUPS，避免与关于页漂移。
                 Text(
-                    "卡片类型（16 类 · 左右滑动查看全部）",
+                    "卡片类型（16 类 + 自定义 · 左右滑动查看全部）",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -188,11 +197,70 @@ fun AddCardScreen(
                         )
                         kinds.forEach { k ->
                             FilterChip(
-                                selected = k == kind,
+                                selected = !customMode && k == kind,
                                 onClick = { viewModel.setKind(k) },
+                                leadingIcon = {
+                                    Icon(
+                                        categoryIcon(k),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
                                 label = { Text(Card.LABELS[k] ?: k.name, maxLines = 1) }
                             )
                         }
+                    }
+                    Text("·", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // 自定义类别入口：不新增 CardKind，以「提醒」类 + 自定义名称 + 18 色任选等价实现
+                    FilterChip(
+                        selected = customMode,
+                        onClick = { viewModel.setCustomMode(!customMode) },
+                        leadingIcon = if (customMode) {
+                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else null,
+                        label = { Text("自定义", maxLines = 1) }
+                    )
+                }
+
+                if (customMode) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = customName,
+                            onValueChange = viewModel::setCustomName,
+                            label = { Text("自定义类别名称（最多 10 字）") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Text(
+                            "选择类别主题色（现有 18 种双字主题色）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            THEME_CATALOG.forEach { entry ->
+                                FilterChip(
+                                    selected = entry.id == customThemeId,
+                                    onClick = { viewModel.setCustomThemeId(entry.id) },
+                                    leadingIcon = {
+                                        androidx.compose.foundation.Canvas(
+                                            modifier = Modifier.size(12.dp)
+                                        ) { drawCircle(color = accentFor(entry.id)) }
+                                    },
+                                    label = { Text(entry.name, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Text(
+                            "自定义类别仍归入 16 类内的「提醒」存储，不改动数据结构；名称显示在票券存根与标题。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -318,14 +386,20 @@ fun AddCardScreen(
                     }
                 )
                 Text(
-                    if (editing)
-                        "不改动则保留原到期时间（含时分）；点开日期后选「清除」= 长期有效；改选新日期按当天 09:00 计算"
-                    else
-                        "选今天自动进「今天」；选未来先放「事项」，到当天自动进「今天」；点开日期后选「清除」= 长期有效，一直留在「今天」",
+                    "本类时间字段优先决定卡片展示/归属时刻；到期日仅在未填时间字段时生效（改选新日期会同步时间字段的日期并保留时分）。点开日期选「清除」= 长期有效。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 2.dp, top = 4.dp)
                 )
+
+                error?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                }
 
                 // 保存按钮放在页面内，避免与底部悬浮胶囊导航重叠
                 Button(
