@@ -40,15 +40,31 @@ import kotlinx.coroutines.withContext
  */
 object WidgetDataProvider {
 
-    private const val MAX_ROWS = 4
+    private const val MAX_ROWS = 6
 
-    private val ROW = intArrayOf(R.id.w_row_1, R.id.w_row_2, R.id.w_row_3, R.id.w_row_4)
-    private val TEAR = intArrayOf(R.id.w_tear_1, R.id.w_tear_2, R.id.w_tear_3, R.id.w_tear_4)
-    private val KIND = intArrayOf(R.id.w_kind_1, R.id.w_kind_2, R.id.w_kind_3, R.id.w_kind_4)
-    private val NO = intArrayOf(R.id.w_no_1, R.id.w_no_2, R.id.w_no_3, R.id.w_no_4)
-    private val TITLE = intArrayOf(R.id.w_title_1, R.id.w_title_2, R.id.w_title_3, R.id.w_title_4)
-    private val BADGE = intArrayOf(R.id.w_badge_1, R.id.w_badge_2, R.id.w_badge_3, R.id.w_badge_4)
-    private val SUB = intArrayOf(R.id.w_sub_1, R.id.w_sub_2, R.id.w_sub_3, R.id.w_sub_4)
+    private val ROW = intArrayOf(
+        R.id.w_row_1, R.id.w_row_2, R.id.w_row_3, R.id.w_row_4, R.id.w_row_5, R.id.w_row_6
+    )
+    private val TEAR = intArrayOf(
+        R.id.w_tear_1, R.id.w_tear_2, R.id.w_tear_3, R.id.w_tear_4, R.id.w_tear_5, R.id.w_tear_6
+    )
+    private val KIND = intArrayOf(
+        R.id.w_kind_1, R.id.w_kind_2, R.id.w_kind_3, R.id.w_kind_4, R.id.w_kind_5, R.id.w_kind_6
+    )
+    private val NO = intArrayOf(
+        R.id.w_no_1, R.id.w_no_2, R.id.w_no_3, R.id.w_no_4, R.id.w_no_5, R.id.w_no_6
+    )
+    private val TITLE = intArrayOf(
+        R.id.w_title_1, R.id.w_title_2, R.id.w_title_3, R.id.w_title_4,
+        R.id.w_title_5, R.id.w_title_6
+    )
+    private val BADGE = intArrayOf(
+        R.id.w_badge_1, R.id.w_badge_2, R.id.w_badge_3, R.id.w_badge_4,
+        R.id.w_badge_5, R.id.w_badge_6
+    )
+    private val SUB = intArrayOf(
+        R.id.w_sub_1, R.id.w_sub_2, R.id.w_sub_3, R.id.w_sub_4, R.id.w_sub_5, R.id.w_sub_6
+    )
 
     /** 刷新所有已添加的小组件实例。任何读库/系统服务异常都静默降级，不影响桌面已有快照。 */
     suspend fun refreshAll(context: Context) = withContext(Dispatchers.IO) {
@@ -85,6 +101,8 @@ object WidgetDataProvider {
         val h = if (minH > 0) minH else maxH
         if (h <= 0) return MAX_ROWS
         return when {
+            h >= 318 -> 6
+            h >= 264 -> 5
             h >= 210 -> 4
             h >= 155 -> 3
             h >= 105 -> 2
@@ -102,7 +120,7 @@ object WidgetDataProvider {
         rv.setTextViewText(R.id.w_count, "${cards.size} 件未完成")
 
         val shown = cards.take(rows)
-        for (i in 0 until MAX_ROWS) {
+        for (i in ROW.indices) {
             val c = shown.getOrNull(i)
             if (c == null) {
                 rv.setViewVisibility(ROW[i], View.GONE)
